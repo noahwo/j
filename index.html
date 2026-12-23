@@ -350,8 +350,9 @@ void main(){
   float lit=mix(1.,.50+.62*key+.30*rim+.10*N.y,uLit);
   if(uKind<.5){vec4 t=texture(uX,vT);a=t.a;c=t.rgb*lit;
     vec3 R=reflect(-V,N);c+=vec3(1.,.8,.55)*pow(max(dot(R,normalize(vec3(.3,.45,.84))),0.),26.)*.10*uLit;}
-  else if(uKind<1.5){vec3 w=texture(uW,vT*vec2(1.,1.)).rgb*.86;float e=min(vT.x,1.-vT.x);
-    c=mix(vec3(.93,.86,.68),w,smoothstep(.055,.07,e))*(.40+.72*key+.42*rim);
+  else if(uKind<1.5){vec3 w=texture(uW,vT*vec2(1.,1.)).rgb*.86;float x=clamp(vT.x,0.,1.),d=max(length(vec2(dFdx(vT.x),dFdy(vT.x))),1e-4),l=max(x-d*.5,0.),r=min(x+d*.5,1.);
+    float e=(max(0.,min(r,.0625)-l)+max(0.,r-max(l,.9375)))/max(r-l,1e-4);
+    c=mix(w,vec3(.93,.86,.68),clamp(e,0.,1.))*(.40+.72*key+.42*rim);
     vec3 R=reflect(-V,N);c+=vec3(1.,.8,.55)*pow(max(dot(R,normalize(vec3(.5,.5,.7))),0.),18.)*.22;}
   else{vec3 w=texture(uW,vT).rgb*.80;c=mix(w,vec3(.075,.07,.07),step(2.5,uKind))*(.42+.72*key+.42*rim);}
   if(a<.02)discard;
@@ -672,8 +673,24 @@ function makeWorld(canvas) {
     for (let i = 0; i < n; i++) ix.push(0, i + 1, (i + 1) % n + 1);
     return mesh(v, ix, [3, 3, 2]);
   }
-  const body = pairs(BODY), head = pairs(HEAD), hd = () => -.25;
+  const rounded = (a, k = 5) => {
+    const n = a.length, bend = i => { const p = a[(i + n - 1) % n], q = a[i % n], r = a[(i + 1) % n], x = q[0] - p[0], y = q[1] - p[1], u = r[0] - q[0], v = r[1] - q[1];
+      return x * u + y * v < .86 * Math.hypot(x, y) * Math.hypot(u, v) ? [0, 0] : [(r[0] - p[0]) / 2, (r[1] - p[1]) / 2]; };
+    return a.flatMap((p, i) => { const q = a[(i + 1) % n], m = bend(i), o = bend(i + 1), far = Math.hypot(q[0] - p[0], q[1] - p[1]) > 45;
+      return Array.from({ length: far ? 1 : k }, (_, j) => { const t = j / k, t2 = t * t, t3 = t2 * t; return [0, 1].map(c => (2 * t3 - 3 * t2 + 1) * p[c] + (t3 - 2 * t2 + t) * m[c] + (3 * t2 - 2 * t3) * q[c] + (t3 - t2) * o[c]); }); });
+  };
+  const body = rounded(pairs(BODY)), head = pairs(HEAD), hd = () => -.25;
+  function lip(line, cx, cy, cream) {
+    const v = [], ix = [], n = line.length;
+    for (let i = 0; i <= n; i++) {
+      const p = line[i % n], q = line[(i + 1) % n], o = line[(i - 1 + n) % n]; let m = unit([q[1] - o[1], -(q[0] - o[0]), 0]); if (m[0] * (p[0] - cx) + m[1] * (p[1] - cy) > 0) m = mul(m, -1);
+      for (const [d, z] of [[0, -.004], [5, -.03]]) v.push(...G(p[0] + m[0] * d, p[1] + m[1] * d, z), 0, 0, 1, ...(cream ? [.03, 0] : [p[0] / 300, p[1] / 300]));
+      if (i < n) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    return mesh(v, ix, [3, 3, 2]);
+  }
   const parts = {
+    lip: lip(body, 302, 1090, true), headLip: lip(head, 307, 120, false),
     front: mesh([[0, 0, 0], [605, 0, 0], [0, 1600, 0], [605, 1600, 0], [272.5, 242, .10], [341.7, 242, .10], [264.2, 959.6, .10], [349, 959.6, .10]].flatMap(([x, y, z]) => [...G(x, y, z), 0, 0, 1, x / 605, y / 1600]), [0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6], [3, 3, 2]),
     side: skirt(body, depth, 302, 1090), back: cap(body, depth, 302, 1090), headSide: skirt(head, hd, 307, 120), headBack: cap(head, hd, 307, 120),
     neck: null, board: null
@@ -780,7 +797,7 @@ function makeWorld(canvas) {
         const V = { uM: m, uVP: vp, uEye: eye, uX: front.tex, uW: front.wood, uA0: pa.tex || white, uA1: pb.tex || white, uP0: pa.pm, uP1: pb.pm, uE0: pa.eye, uE1: pb.eye, uWt: [pa.tex ? a.w : 0, pb.tex ? b.w : 0], uCd: [pa.tex ? a.card : 0, pb.tex ? b.card : 0], uA: s.guitar, uLit: s.lit, uQ: [qm[0], qm[1], qm[2], qm[4], qm[5], qm[6], qm[8], qm[9], qm[10]] };
         gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
         if (s.over) { gl.clear(gl.DEPTH_BUFFER_BIT); }
-        const all = () => { for (const [k, n] of [[1, "side"], [2, "back"], [1, "headSide"], [2, "headBack"], [2, "neck"], [3, "board"]]) { V.uKind = k; use("guitar", V); draw(parts[n]); } V.uKind = 0; use("guitar", V); draw(parts.front); };
+        const all = () => { for (const [k, n] of [[1, "side"], [2, "back"], [1, "lip"], [2, "headLip"], [2, "headSide"], [2, "headBack"], [2, "neck"], [3, "board"]]) { V.uKind = k; use("guitar", V); draw(parts[n]); } V.uKind = 0; use("guitar", V); draw(parts.front); };
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.disable(gl.DEPTH_TEST);
         for (const q of s.photo) if (q.card > .003 && pics[q.k].tex) { use("card", { uVP: mm(vp, m), uP: pics[q.k].pm, uX: pics[q.k].tex, uA: q.card * s.guitar }); draw(pics[q.k].card); }
@@ -788,7 +805,7 @@ function makeWorld(canvas) {
         if (s.guitar < .99) { gl.colorMask(false, false, false, false); all(); gl.colorMask(true, true, true, true); }
         all();
         const kw = 1 - Math.max(a.w * (a.k === "tuner"), b.w * (b.k === "tuner"));
-        if (kw > .01) for (const [p, z] of knobs) { use("solid", { uM: mm(m, place([0, 0, 0, 1], p, z)), uVP: vp, uEye: eye, uX: white, uTint: [.92, .70, .36], uEmit: [0, 0, 0], uMat: [.6, 1, 1.5, 0], uA: s.guitar * kw }); draw(ballMesh); }
+        if (kw > .01) for (const [p, z] of knobs) { use("solid", { uM: mm(m, place([0, 0, 0, 1], p, z)), uVP: vp, uEye: eye, uX: white, uTint: [.42, .33, .21], uEmit: [.010, .008, .005], uMat: [.30, .8, .26, 0], uA: s.guitar * kw }); draw(ballMesh); }
         gl.depthMask(false); gl.disable(gl.DEPTH_TEST);
       }
       gl.disable(gl.DEPTH_TEST);
@@ -1118,11 +1135,29 @@ function layout() {
 
   const vp = lens(look(cams[0])), l = spot(vp, [-1.3, 0, 6.2])[0], r = spot(vp, [1.3, 0, 6.2])[0], top = spot(vp, [0, 2.3, 5])[1], bottom = spot(vp, [0, 0, 6.2])[1];
   const g = $("#gift").style; g.left = l - 10 + "px"; g.width = r - l + 20 + "px"; g.top = top + "px"; g.height = bottom - top + "px";
-  const want = Math.min(devicePixelRatio || 1, 2) * quality;
-  dpr = want; if (world) world.size(W, H, dpr);
+  dpr = grain(); if (world) world.size(W, H, dpr);
   strings.resize();
 }
-let quality = 1;
+/* As fine as the screen itself, up to a sensible number of pixels. A slower phone draws fewer of them while
+   the scene moves (`quality`) and gets them back once it is still (`rest`). Some phones hold every page to
+   30 frames a second to save power; fewer pixels change nothing there, so the first try is taken back. */
+let quality = 1, rest = 1, crisp = false, still = 0, was = 0, had = 1, pinned = false, spent = 0;
+const finest = () => { const d = devicePixelRatio || 1; return Math.max(Math.min(d, 2), Math.min(d, 3, Math.sqrt(2.9e6 / Math.max(1, W * H)))); };
+const grain = () => finest() * (crisp ? Math.max(rest, quality) : quality);
+function regrain() { const g = grain(); if (g === dpr) return; dpr = g; spent = frames = 0; world.size(W, H, dpr); }
+function pace(gap) {
+  if (gap >= 200) return;
+  spent += gap; frames++; still = held || Math.abs(pv) > .02 ? 0 : still + gap;
+  const now = still > 160 && at !== 6, less = (q, d) => Math.max(Math.min(1, d / finest()), q * clamp(Math.sqrt(17 / slow), .6, .85));
+  if (now !== crisp) { crisp = now; spent = frames = 0; regrain(); return; }
+  if (spent < 1000 || frames < 8) return;
+  slow = spent / frames; spent = frames = 0; if (slow < 24) return;
+  if (crisp && slow > 40 && less(rest, 2) < rest) { rest = less(rest, 2); quality = Math.min(quality, rest); regrain(); }
+  else if (!pinned && (crisp ? quality === 1 : Math.abs(pv) > .12 && (was || less(quality, 1.2) < quality))) {
+    if (was && slow > was * .88) { quality = had; pinned = true; } else { had = quality; was = slow; quality = less(quality, 1.2); }
+    regrain();
+  }
+}
 
 /* ================================================================== sky full of small things */
 const flakes = [];
@@ -1575,8 +1610,8 @@ function frame(now) {
   if (world && world.alive()) {
     for (const l of world.lights) l.hit *= Math.exp(-dt * 3.2);
     /* On a slower phone, draw fewer pixels rather than fewer frames. Resizing empties the canvas, so it
-       comes before the drawing, and only while everything is on the move. */
-    if (gap < 200) { slow = slow * .96 + gap * .04; if (++frames > 90 && slow > 24 && quality > .6 && Math.abs(pv) > .12) { quality = Math.max(.6, quality * .82); frames = 0; slow = 16; dpr = Math.min(devicePixelRatio || 1, 2) * quality; world.size(W, H, dpr); } }
+       comes before the drawing. */
+    pace(gap);
     world.frame(moment());
   } else if (!world) flat();
   strings.draw(now);
